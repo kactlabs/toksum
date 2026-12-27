@@ -90,6 +90,16 @@ Email: raja.csp@gmail.com
 
 from .core import TokenCounter, count_tokens, get_supported_models, estimate_cost
 from .exceptions import UnsupportedModelError, TokenizationError
+from .router import (
+    IntelligentRouter,
+    ModelTier,
+    RoutingStrategy,
+    ModelCapability,
+    RoutingDecision,
+    RouterMetrics,
+    get_model_capabilities,
+    compare_models,
+)
 
 __version__ = "0.7.0"
 __author__ = "Raja CSP Raman"
@@ -102,4 +112,13 @@ __all__ = [
     "estimate_cost",
     "UnsupportedModelError",
     "TokenizationError",
+    # Router components
+    "IntelligentRouter",
+    "ModelTier",
+    "RoutingStrategy",
+    "ModelCapability",
+    "RoutingDecision",
+    "RouterMetrics",
+    "get_model_capabilities",
+    "compare_models",
 ]

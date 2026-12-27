@@ -1032,7 +1032,7 @@ class IntelligentRouter:
         
         return True
     
-    def track_usage(self, text: str, model: str, actual_cost: Optional[float] = None):
+    def track_usage(self, text: str, model: str, actual_cost: Optional[float] = None) -> None:
         """
         Track usage for budget and metrics.
         
@@ -1112,7 +1112,7 @@ class IntelligentRouter:
             "avg_cost_per_query": self.metrics.total_cost / max(1, self.metrics.total_queries)
         }
     
-    def reset_metrics(self):
+    def reset_metrics(self) -> None:
         """
         Reset all metrics and budget tracking.
         
@@ -1207,5 +1207,5 @@ def compare_models(text: str, models: Optional[List[str]] = None) -> List[Dict[s
             })
     
     # Sort by cost
-    results.sort(key=lambda x: x.get("cost", float('inf')))
+    results.sort(key=lambda x: float(x.get("cost", float('inf'))))  # type: ignore[arg-type]
     return results

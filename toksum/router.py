@@ -71,7 +71,7 @@ Functions:
 """
 
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Any, Callable
+from typing import Dict, List, Optional, Tuple, Any, Callable, Union
 from dataclasses import dataclass, field
 from datetime import datetime
 import re

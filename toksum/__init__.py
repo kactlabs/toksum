@@ -100,6 +100,13 @@ from .router import (
     get_model_capabilities,
     compare_models,
 )
+from .batch import (
+    BatchTokenCounter,
+    BatchResult,
+    BatchConfig,
+    process_batch_simple,
+    compare_models_batch,
+)
 
 __version__ = "0.7.0"
 __author__ = "Raja CSP Raman"
@@ -121,4 +128,10 @@ __all__ = [
     "RouterMetrics",
     "get_model_capabilities",
     "compare_models",
+    # Batch processing components
+    "BatchTokenCounter",
+    "BatchResult",
+    "BatchConfig",
+    "process_batch_simple",
+    "compare_models_batch",
 ]

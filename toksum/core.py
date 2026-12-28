@@ -1170,7 +1170,7 @@ class TokenCounter:
                     raise TokenizationError("Tokenizer not initialized", model=self.model)
                 if not text:
                     return 0
-                return len(self.tokenizer.encode(text))
+                return len(self.tokenizer.encode(text, disallowed_special=()))
             else:
                 # Use approximation for all other providers
                 return self._approximate_tokens(text)
@@ -2140,3 +2140,134 @@ def estimate_cost(
     cost_usd: float = (token_count / 1000) * rate
 
     return cost_usd * USD_TO_INR if currency.upper() == "INR" else cost_usd
+
+
+def _take_within_budget(text: str, counter: TokenCounter, budget: int, from_end: bool = False) -> str:
+    """Return the longest valid prefix (or suffix) of text within budget tokens."""
+    if budget <= 0 or not text:
+        return ""
+    if counter.count(text) <= budget:
+        return text
+
+    if counter.tokenizer is not None:
+        ids = counter.tokenizer.encode(text, disallowed_special=())
+        for k in range(min(len(ids), budget), 0, -1):
+            piece = counter.tokenizer.decode(ids[-k:] if from_end else ids[:k])
+            if (text.endswith(piece) if from_end else text.startswith(piece)) and counter.count(piece) <= budget:
+                return piece
+        return ""
+
+    # For the approximation, count(text[:n]) is monotonic in n, so binary search is exact.
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        piece = text[len(text) - mid:] if from_end else text[:mid]
+        if counter.count(piece) <= budget:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[len(text) - lo:] if from_end else text[:lo]
+
+
+def fits_token_limit(text: str, model: str, max_tokens: int) -> bool:
+    """Return True when text uses at most max_tokens tokens for model."""
+    if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or max_tokens < 0:
+        raise ValueError("max_tokens must be a non-negative integer")
+    return count_tokens(text, model) <= max_tokens
+
+
+def truncate_to_tokens(
+    text: str,
+    model: str,
+    max_tokens: int,
+    strategy: str = "end",
+    ellipsis: str = "",
+) -> str:
+    """Truncate text to at most max_tokens tokens, keeping a valid substring of text.
+
+    strategy: 'end' keeps a prefix, 'start' keeps a suffix, 'middle' keeps both.
+    ellipsis is counted toward max_tokens and placed at the kept side(s).
+    """
+    if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or max_tokens < 0:
+        raise ValueError("max_tokens must be a non-negative integer")
+    if strategy not in ("end", "start", "middle"):
+        raise ValueError("strategy must be one of: end, start, middle")
+
+    counter = TokenCounter(model)
+    ellipsis_budget = counter.count(ellipsis)
+    if ellipsis_budget > max_tokens:
+        raise ValueError("ellipsis alone exceeds max_tokens")
+    if counter.count(text) <= max_tokens:
+        return text
+
+    budget = max_tokens - ellipsis_budget
+    if budget == 0:
+        return ellipsis
+    if strategy in ("end", "start"):
+        from_end = strategy == "start"
+        core = _take_within_budget(text, counter, budget, from_end=from_end)
+        result = ellipsis + core if from_end else core + ellipsis
+        while counter.count(result) > max_tokens and core:
+            core = core[1:] if from_end else core[:-1]
+            result = ellipsis + core if from_end else core + ellipsis
+        return result
+
+    head_budget = (budget + 1) // 2
+    tail_budget = budget - head_budget
+    head = _take_within_budget(text, counter, head_budget)
+    tail = _take_within_budget(text[len(head) :], counter, tail_budget, from_end=True)
+    if not head and not tail:
+        head = _take_within_budget(text, counter, budget)
+    else:
+        leftover = budget - counter.count(head) - counter.count(tail)
+        if leftover > 0:
+            gap = text[len(head) : len(text) - len(tail)]
+            head += _take_within_budget(gap, counter, leftover)
+            leftover = budget - counter.count(head) - counter.count(tail)
+            if leftover > 0:
+                gap = text[len(head) : len(text) - len(tail)]
+                tail = _take_within_budget(gap, counter, leftover, from_end=True) + tail
+
+    result = head + ellipsis + tail
+    while counter.count(result) > max_tokens and (head or tail):
+        if head:
+            head = head[:-1]
+        else:
+            tail = tail[1:]
+        result = head + ellipsis + tail
+    return result
+
+
+def split_by_tokens(text: str, model: str, max_tokens: int, overlap: int = 0) -> List[str]:
+    """Split text into contiguous chunks of at most max_tokens tokens, with token overlap."""
+    if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or max_tokens < 1:
+        raise ValueError("max_tokens must be a positive integer")
+    if not isinstance(overlap, int) or isinstance(overlap, bool) or not 0 <= overlap < max_tokens:
+        raise ValueError("overlap must be an integer in [0, max_tokens)")
+
+    counter = TokenCounter(model)
+    if not text:
+        return []
+
+    chunks: List[str] = []
+    pos = 0
+    while pos < len(text):
+        chunk = _take_within_budget(text[pos:], counter, max_tokens)
+        if not chunk:
+            raise ValueError(f"Cannot fit a single character within {max_tokens} tokens for model {model}")
+        chunks.append(chunk)
+        end = pos + len(chunk)
+        if end >= len(text):
+            break
+        if overlap > 0:
+            shared = _take_within_budget(chunk, counter, overlap, from_end=True)
+            step = len(chunk) - len(shared)
+            while step <= 0 and shared:
+                shared = shared[1:]
+                step = len(chunk) - len(shared)
+            if step <= 0:
+                raise ValueError("overlap prevents forward progress")
+            pos += step
+        else:
+            pos = end
+    return chunks

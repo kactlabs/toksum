@@ -48,11 +48,11 @@ for both simple token counting and detailed cost analysis workflows.
 """
 
 import argparse
+import json
 import sys
-from typing import List, Dict, Any
 
-from .core import TokenCounter, count_tokens, get_supported_models, estimate_cost
-from .exceptions import UnsupportedModelError, TokenizationError
+from .core import TokenCounter, estimate_cost, get_supported_models, truncate_to_tokens
+from .exceptions import TokenizationError, UnsupportedModelError
 
 
 def main() -> None:
@@ -83,6 +83,8 @@ def main() -> None:
     Exit Codes:
         0: Success
         1: Error (unsupported model, file not found, tokenization failure, etc.)
+        2: Usage error
+        3: Over --max-tokens budget
     
     Raises:
         SystemExit: On error conditions or user interruption
@@ -134,7 +136,8 @@ Examples:
     
     parser.add_argument(
         "--file", "-f",
-        help="Read text from file instead of command line argument"
+        action="append",
+        help="Read text from file instead of command line argument (repeatable; - for stdin)"
     )
     
     parser.add_argument(
@@ -156,65 +159,151 @@ Examples:
     )
     
     parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text)"
+    )
+
+    parser.add_argument(
+        "--max-tokens",
+        type=int,
+        help="Token budget (exit 3 if exceeded; applies to the total across files)"
+    )
+
+    parser.add_argument(
+        "--truncate",
+        choices=("end", "start", "middle"),
+        help="Truncate a single input to --max-tokens and print the result"
+    )
+
+    parser.add_argument(
+        "--ellipsis",
+        default="",
+        help="Marker inserted by --truncate (counts toward --max-tokens)"
+    )
+
+    parser.add_argument(
         "--verbose", "-v",
         action="store_true",
         help="Show verbose output"
     )
     
     args = parser.parse_args()
-    
+
     try:
         if args.list_models:
             list_models()
             return
-        
+
+        if args.max_tokens is not None and args.max_tokens < 0:
+            parser.error("--max-tokens must be non-negative")
+        if args.truncate:
+            if args.max_tokens is None:
+                parser.error("--truncate requires --max-tokens")
+            if args.format == "json":
+                parser.error("--truncate cannot be used with --format json")
+        elif args.ellipsis:
+            parser.error("--ellipsis requires --truncate")
+
+        if args.file:
+            # With --file, a single positional is the model; two positionals are ambiguous.
+            if args.model is not None:
+                parser.error("Positional text cannot be combined with --file; pass only the model name")
+            if args.text:
+                args.model = args.text
+                args.text = None
+            if args.file.count("-") > 1:
+                parser.error("Only one --file - (stdin) is allowed")
+
         if not args.model:
             parser.error("Model name is required unless using --list-models")
         
-        # Get text input
+        # Get text inputs
+        inputs = []
         if args.file:
-            try:
-                with open(args.file, 'r', encoding='utf-8') as f:
-                    text = f.read()
-                if args.verbose:
-                    print(f"Read {len(text)} characters from {args.file}")
-            except FileNotFoundError:
-                print(f"Error: File '{args.file}' not found", file=sys.stderr)
-                sys.exit(1)
-            except Exception as e:
-                print(f"Error reading file: {e}", file=sys.stderr)
-                sys.exit(1)
+            for path in args.file:
+                name = "<stdin>" if path == "-" else path
+                try:
+                    if path == "-":
+                        text = sys.stdin.read()
+                    else:
+                        with open(path, 'r', encoding='utf-8') as f:
+                            text = f.read()
+                except FileNotFoundError:
+                    print(f"Error: File '{path}' not found", file=sys.stderr)
+                    sys.exit(1)
+                except (OSError, UnicodeDecodeError) as e:
+                    print(f"Error reading file '{path}': {e}", file=sys.stderr)
+                    sys.exit(1)
+                if args.verbose and args.format == "text":
+                    print(f"Read {len(text)} characters from {path}")
+                inputs.append((name, text))
         elif args.text:
-            text = args.text
+            inputs.append(("text", args.text))
         else:
             parser.error("Either provide text as argument or use --file option")
-        
+
+        if args.truncate and len(inputs) > 1:
+            parser.error("--truncate requires a single input")
+
         # Count tokens
         try:
-            token_count = count_tokens(text, args.model)
-            
-            if args.verbose:
-                print(f"Model: {args.model}")
-                print(f"Text length: {len(text)} characters")
-                print(f"Token count: {token_count}")
+            counter = TokenCounter(args.model)
+            if args.truncate:
+                try:
+                    print(truncate_to_tokens(
+                        inputs[0][1], args.model, args.max_tokens,
+                        strategy=args.truncate, ellipsis=args.ellipsis,
+                    ))
+                except ValueError as e:
+                    parser.error(str(e))
+                return
+
+            counts = [(name, text, counter.count(text)) for name, text in inputs]
+
+            total = sum(token_count for _, _, token_count in counts)
+            if args.format == "json":
+                print(json.dumps({
+                    "model": args.model,
+                    "results": [
+                        {"name": name, "chars": len(text), "tokens": token_count}
+                        for name, text, token_count in counts
+                    ],
+                    "total_tokens": total,
+                }))
+            elif len(counts) > 1:
+                for name, _, token_count in counts:
+                    print(f"{name}\t{token_count}")
+                print(f"total\t{total}")
             else:
-                print(token_count)
-            
-            # Show cost estimation if requested
-            if args.cost:
-                input_cost = estimate_cost(token_count, args.model, input_tokens=True)
-                output_cost = estimate_cost(token_count, args.model, input_tokens=False)
-                
-                if input_cost > 0 or output_cost > 0:
-                    if args.verbose:
-                        print(f"Estimated input cost: ${input_cost:.6f}")
-                        print(f"Estimated output cost: ${output_cost:.6f}")
-                    else:
-                        cost = output_cost if args.output_tokens else input_cost
-                        print(f"${cost:.6f}")
+                _, text, token_count = counts[0]
+                if args.verbose:
+                    print(f"Model: {args.model}")
+                    print(f"Text length: {len(text)} characters")
+                    print(f"Token count: {token_count}")
                 else:
-                    if args.verbose:
-                        print("Cost estimation not available for this model")
+                    print(token_count)
+
+                # Show cost estimation if requested
+                if args.cost:
+                    input_cost = estimate_cost(token_count, args.model, input_tokens=True)
+                    output_cost = estimate_cost(token_count, args.model, input_tokens=False)
+
+                    if input_cost > 0 or output_cost > 0:
+                        if args.verbose:
+                            print(f"Estimated input cost: ${input_cost:.6f}")
+                            print(f"Estimated output cost: ${output_cost:.6f}")
+                        else:
+                            cost = output_cost if args.output_tokens else input_cost
+                            print(f"${cost:.6f}")
+                    else:
+                        if args.verbose:
+                            print("Cost estimation not available for this model")
+
+            if args.max_tokens is not None and total > args.max_tokens:
+                print(f"Over budget: {total} tokens > {args.max_tokens}", file=sys.stderr)
+                sys.exit(3)
         
         except UnsupportedModelError as e:
             print(f"Error: {e}", file=sys.stderr)

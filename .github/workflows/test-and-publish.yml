@@ -10,7 +10,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # Use Ubuntu 22.04 for better Python version support
     strategy:
       matrix:
         python-version: [3.8, 3.9, "3.10", "3.11", "3.12"]
@@ -50,7 +50,7 @@ jobs:
 
   build:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # Use Ubuntu 22.04 for consistency
     steps:
     - uses: actions/checkout@v4
     
@@ -78,7 +78,7 @@ jobs:
 
   publish:
     needs: [test, build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # Use Ubuntu 22.04 for consistency
     if: github.event_name == 'release' && github.event.action == 'published'
     
     steps:

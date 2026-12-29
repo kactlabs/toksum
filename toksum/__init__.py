@@ -88,8 +88,16 @@ Author: Raja CSP Raman
 Email: raja.csp@gmail.com
 """
 
-from .core import TokenCounter, count_tokens, get_supported_models, estimate_cost
-from .exceptions import UnsupportedModelError, TokenizationError
+from .core import (
+    TokenCounter,
+    count_tokens,
+    estimate_cost,
+    fits_token_limit,
+    get_supported_models,
+    split_by_tokens,
+    truncate_to_tokens,
+)
+from .exceptions import TokenizationError, UnsupportedModelError
 
 __version__ = "0.7.0"
 __author__ = "Raja CSP Raman"
@@ -97,9 +105,12 @@ __email__ = "raja.csp@gmail.com"
 
 __all__ = [
     "TokenCounter",
-    "count_tokens",
-    "get_supported_models",
-    "estimate_cost",
-    "UnsupportedModelError",
     "TokenizationError",
+    "UnsupportedModelError",
+    "count_tokens",
+    "estimate_cost",
+    "fits_token_limit",
+    "get_supported_models",
+    "split_by_tokens",
+    "truncate_to_tokens",
 ]

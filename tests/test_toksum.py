@@ -45,7 +45,7 @@ class TestTokenCounter:
         result = counter.count("Hello, world!")
         
         assert result == 5
-        mock_encoder.encode.assert_called_once_with("Hello, world!")
+        mock_encoder.encode.assert_called_once_with("Hello, world!", disallowed_special=())
     
     def test_anthropic_token_counting(self):
         """Test token counting for Anthropic models."""
@@ -82,7 +82,7 @@ class TestTokenCounter:
     def test_count_messages_openai(self, mock_tiktoken):
         """Test message counting for OpenAI models."""
         mock_encoder = Mock()
-        mock_encoder.encode.side_effect = lambda x: [1] * len(x.split())  # 1 token per word
+        mock_encoder.encode.side_effect = lambda x, **kwargs: [1] * len(x.split())  # 1 token per word
         mock_tiktoken.get_encoding.return_value = mock_encoder
         
         counter = TokenCounter("gpt-4")
@@ -1098,7 +1098,7 @@ class TestNewModelsV080:
             
             tokens = counter.count("Hello, world!")
             assert tokens == 5
-            mock_encoder.encode.assert_called_with("Hello, world!")
+            mock_encoder.encode.assert_called_with("Hello, world!", disallowed_special=())
     
     def test_anthropic_haiku_models(self):
         """Test Anthropic Claude 3.5 Haiku models."""
@@ -2647,7 +2647,7 @@ class TestNewModelsComprehensive:
         # Mock tiktoken for OpenAI models
         with patch('toksum.core.tiktoken') as mock_tiktoken:
             mock_encoder = Mock()
-            mock_encoder.encode.side_effect = lambda x: list(range(max(1, len(x) // 4)))
+            mock_encoder.encode.side_effect = lambda x, **kwargs: list(range(max(1, len(x) // 4)))
             mock_tiktoken.get_encoding.return_value = mock_encoder
             
             for model in edge_case_models:
@@ -2716,7 +2716,7 @@ class TestNewModelsComprehensive:
         # Mock tiktoken for OpenAI models
         with patch('toksum.core.tiktoken') as mock_tiktoken:
             mock_encoder = Mock()
-            mock_encoder.encode.side_effect = lambda x: list(range(len(x.split())))
+            mock_encoder.encode.side_effect = lambda x, **kwargs: list(range(len(x.split())))
             mock_tiktoken.get_encoding.return_value = mock_encoder
             
             for model in test_models:
@@ -2870,7 +2870,7 @@ class TestNewModelsComprehensive:
         # Mock tiktoken for OpenAI models
         with patch('toksum.core.tiktoken') as mock_tiktoken:
             mock_encoder = Mock()
-            mock_encoder.encode.side_effect = lambda x: list(range(len(x.split())))
+            mock_encoder.encode.side_effect = lambda x, **kwargs: list(range(len(x.split())))
             mock_tiktoken.get_encoding.return_value = mock_encoder
             
             for family in model_families:

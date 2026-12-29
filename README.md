@@ -226,6 +226,40 @@ text_counts = [toksum.count_tokens(text, model="gpt-3.5-turbo") for text in text
 print("Batch Token Counting",text_counts)  
 ```
 
+## CLI: files, stdin, and JSON
+
+```bash
+toksum "Hello, world!" gpt-4                     # count text
+toksum --file document.txt gpt-4                 # count one file
+toksum -f a.txt -f b.txt gpt-4                   # per-file counts + total
+cat document.txt | toksum -f - gpt-4             # read stdin
+toksum -f a.txt -f b.txt --format json gpt-4     # machine-readable output
+toksum --max-tokens 100 document.txt gpt-4       # exit 3 if over budget
+toksum --max-tokens 100 --truncate middle --ellipsis "..." document.txt gpt-4
+```
+
+`--max-tokens` checks the combined total across files (or the single text input).
+`--truncate {end,start,middle}` works on one input, requires `--max-tokens`, and
+prints the truncated text; `--ellipsis` requires `--truncate` and counts toward
+the token budget.
+
+Exit codes: `0` success, `1` read/model/tokenization error, `2` usage error,
+`3` over `--max-tokens` budget.
+
+## Token Budget Toolkit
+
+```python
+from toksum import fits_token_limit, truncate_to_tokens, split_by_tokens
+
+fits_token_limit("Hello, world!", "gpt-4", 10)                    # True / False
+truncate_to_tokens(text, "gpt-4", 100, strategy="middle", ellipsis="...")
+split_by_tokens(text, "gpt-4", 500, overlap=50)                   # API-only in v1
+```
+
+`truncate_to_tokens` counts the ellipsis toward `max_tokens`; `split_by_tokens`
+takes `overlap` in tokens and raises `ValueError` if a single character exceeds
+the limit.
+
 ## Usage Examples
 
 ### Basic Token Counting

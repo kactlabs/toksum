@@ -2911,5 +2911,30 @@ class TestNewModelsComprehensive:
                             assert max_tokens <= min_tokens * 3, f"Too much variance in family {family} for text {i}: {text_results}"
 
 
+
+
+class TestUnicodeAwareApproximation:
+    def test_tamil_estimate_exceeds_latin(self):
+        counter = TokenCounter("claude-3-opus")
+        assert counter.count("வணக்கம் உலகம் இது ஒரு சோதனை") > counter.count(
+            "hello world this is a test"
+        )
+
+    def test_cjk_estimate_exceeds_latin(self):
+        counter = TokenCounter("claude-3-opus")
+        assert counter.count("你好世界这是一个测试") > counter.count(
+            "hello world this is a test"
+        )
+
+    def test_combining_marks_do_not_inflate_estimate(self):
+        counter = TokenCounter("claude-3-opus")
+        assert counter.count("café") == counter.count("cafe\u0301")
+
+    def test_multiple_scripts_return_positive_estimates(self):
+        counter = TokenCounter("claude-3-opus")
+        for sample in ("தமிழ்", "العربية", "Русский", "日本語"):
+            assert counter.count(sample) > 0
+
+
 if __name__ == "__main__":
     pytest.main([__file__])

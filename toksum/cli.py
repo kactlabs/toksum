@@ -8,6 +8,7 @@ from the terminal.
 The CLI supports:
     - Token counting for text input or files
     - Cost estimation with detailed breakdowns
+    - Comparing several models side by side
     - Listing all supported models by provider
     - Verbose output with detailed information
     - Support for both input and output token pricing
@@ -26,6 +27,13 @@ Examples:
     
         toksum --cost "Your text here" gpt-4
         toksum --cost --output-tokens "Response text" gpt-4
+    
+    Compare models:
+    
+    .. code-block:: bash
+    
+        toksum "Your text here" --compare gpt-4 gemini-pro --currency INR
+        toksum --file input.txt --compare gpt-4 gemini-pro
     
     List supported models:
     
@@ -49,9 +57,9 @@ for both simple token counting and detailed cost analysis workflows.
 
 import argparse
 import sys
-from typing import List, Dict, Any
 
-from .core import TokenCounter, count_tokens, get_supported_models, estimate_cost
+from .compare import format_comparison
+from .core import count_tokens, get_supported_models, estimate_cost
 from .exceptions import UnsupportedModelError, TokenizationError
 
 
@@ -60,53 +68,28 @@ def main() -> None:
     Main CLI entry point.
     
     Parses command-line arguments and executes the appropriate toksum functionality.
-    Supports token counting, cost estimation, model listing, and file input processing.
-    
-    The function handles:
-        - Argument parsing and validation
-        - Text input from command line or file
-        - Token counting for specified models
-        - Cost estimation with input/output token differentiation
-        - Model listing with provider organization
-        - Comprehensive error handling and user feedback
-        - Verbose output formatting
+    Supports token counting, cost estimation, model comparison, model listing,
+    and file input processing.
     
     Command-line Arguments:
         text (str, optional): Text to count tokens for
-        model (str, optional): Model name (required unless using --list-models)
+        model (str, optional): Model name (required unless using --list-models
+            or --compare)
         --file, -f (str): Read text from file instead of command line
         --list-models, -l: List all supported models by provider
         --cost, -c: Show cost estimation along with token count
         --output-tokens: Calculate cost for output tokens instead of input
         --verbose, -v: Show detailed output with additional information
+        --compare: Compare several models side by side
+        --currency: USD or INR, used by --compare
     
     Exit Codes:
         0: Success
         1: Error (unsupported model, file not found, tokenization failure, etc.)
+        2: Invalid command-line arguments
     
     Raises:
         SystemExit: On error conditions or user interruption
-    
-    Examples:
-        Basic usage:
-        
-        .. code-block:: bash
-        
-            toksum "Hello, world!" gpt-4
-            toksum --file document.txt claude-3-opus-20240229
-        
-        With cost estimation:
-        
-        .. code-block:: bash
-        
-            toksum --cost --verbose "Long text content" gpt-4
-            toksum --cost --output-tokens "Response text" gpt-4
-        
-        List models:
-        
-        .. code-block:: bash
-        
-            toksum --list-models
     """
     parser = argparse.ArgumentParser(
         description="Count tokens for various LLM models",
@@ -117,6 +100,7 @@ Examples:
   toksum --file input.txt claude-3-opus-20240229
   toksum --list-models
   toksum --cost "Your text here" gpt-4
+  toksum "Your text here" --compare gpt-4 gemini-pro --currency INR
         """
     )
     
@@ -161,6 +145,20 @@ Examples:
         help="Show verbose output"
     )
     
+    parser.add_argument(
+        "--compare",
+        nargs="+",
+        metavar="MODEL",
+        help="Compare several models side by side"
+    )
+    
+    parser.add_argument(
+        "--currency",
+        choices=["USD", "INR"],
+        default="USD",
+        help="Currency for --compare"
+    )
+    
     args = parser.parse_args()
     
     try:
@@ -168,8 +166,12 @@ Examples:
             list_models()
             return
         
-        if not args.model:
-            parser.error("Model name is required unless using --list-models")
+        # With --file, a single positional argument is the model, not the text
+        if args.file and args.model is None:
+            args.model, args.text = args.text, None
+        
+        if not args.model and not args.compare:
+            parser.error("Model name is required unless using --list-models or --compare")
         
         # Get text input
         if args.file:
@@ -188,6 +190,11 @@ Examples:
             text = args.text
         else:
             parser.error("Either provide text as argument or use --file option")
+        
+        # Compare several models and stop
+        if args.compare:
+            print(format_comparison(text, args.compare, args.currency))
+            return
         
         # Count tokens
         try:
@@ -242,42 +249,8 @@ def list_models() -> None:
     """
     List all supported models organized by provider.
     
-    Displays a comprehensive list of all supported models grouped by their
-    respective providers (OpenAI, Anthropic, Google, Meta, etc.). The output
-    includes model counts per provider and a total count across all providers.
-    
-    The function:
-        - Retrieves all supported models using get_supported_models()
-        - Groups models by provider with clear section headers
-        - Sorts models alphabetically within each provider
-        - Shows model counts for each provider and overall total
-        - Formats output for easy readability
-    
-    Output Format:
-        .. code-block:: text
-        
-            Supported models:
-            ==================================================
-            
-            OPENAI (25 models):
-            ------------------------------
-              gpt-3.5-turbo
-              gpt-4
-              gpt-4o
-              ...
-            
-            ANTHROPIC (12 models):
-            ------------------------------
-              claude-3-haiku-20240307
-              claude-3-opus-20240229
-              ...
-            
-            Total: 200+ models
-    
-    Note:
-        This function is typically called when the --list-models CLI flag is used.
-        It provides users with a complete overview of available models for token
-        counting and cost estimation.
+    Displays all supported models grouped by provider, sorted alphabetically,
+    with a model count for each provider and an overall total.
     """
     models = get_supported_models()
     

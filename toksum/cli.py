@@ -59,6 +59,7 @@ import argparse
 import sys
 
 from .compare import format_comparison
+from .context import context_warning
 from .core import count_tokens, get_supported_models, estimate_cost
 from .exceptions import UnsupportedModelError, TokenizationError
 
@@ -199,7 +200,11 @@ Examples:
         # Count tokens
         try:
             token_count = count_tokens(text, args.model)
-            
+
+            warning = context_warning(token_count, args.model)
+            if warning:
+                print(warning, file=sys.stderr)
+
             if args.verbose:
                 print(f"Model: {args.model}")
                 print(f"Text length: {len(text)} characters")

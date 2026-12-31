@@ -53,6 +53,7 @@ from typing import List, Dict, Any
 
 from .core import TokenCounter, count_tokens, get_supported_models, estimate_cost
 from .exceptions import UnsupportedModelError, TokenizationError
+from .messages import count_chat
 
 
 def main() -> None:
@@ -138,6 +139,11 @@ Examples:
     )
     
     parser.add_argument(
+        "--messages",
+        help="Count a chat stored in a JSON file"
+    )
+
+    parser.add_argument(
         "--list-models", "-l",
         action="store_true",
         help="List all supported models"
@@ -166,6 +172,12 @@ Examples:
     try:
         if args.list_models:
             list_models()
+            return
+
+        if args.messages:
+            if args.file or args.model or not args.text:
+                parser.error("Usage: toksum --messages chat.json MODEL")
+            count_chat(args.messages, args.text, args.cost)
             return
         
         if not args.model:

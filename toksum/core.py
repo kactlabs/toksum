@@ -54,6 +54,7 @@ Note:
 """
 
 import re
+import unicodedata
 from typing import Dict, List, Optional, Union, TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -1274,17 +1275,40 @@ class TokenCounter:
             return 0
         
         try:
-            # Basic character-based approximation
-            char_count = len(text)
-            
-            # Adjust for whitespace (spaces and newlines are often separate tokens)
-            whitespace_count = len(re.findall(r'\s+', text))
-            
-            # Adjust for punctuation (often separate tokens)
-            punctuation_count = len(re.findall(r'[^\w\s]', text))
+            # Unicode-aware character estimation
+            char_count = 0.0
+            punctuation_count = 0
+
+            for char in text:
+                category = unicodedata.category(char)
+                if category in ("Mn", "Mc", "Me", "Cf"):
+                    continue
+                if char.isspace():
+                    char_count += 1
+                elif category.startswith("L"):
+                    name = unicodedata.name(char, "")
+                    if any(script in name for script in (
+                        "CJK", "HIRAGANA", "KATAKANA", "HANGUL"
+                    )):
+                        char_count += 4
+                    elif "LATIN" in name:
+                        char_count += 1
+                    else:
+                        char_count += 2
+                else:
+                    char_count += 1
+                    if category.startswith(("P", "S")):
+                        punctuation_count += 1
+
+            whitespace_count = len(re.findall(r'\\s+', text))
+
         except Exception as e:
-            raise TokenizationError(f"Failed to process text: {str(e)}", model=self.model, text_preview=text)
-        
+            raise TokenizationError(
+                f"Failed to process text: {str(e)}",
+                model=self.model,
+                text_preview=text,
+            )
+
         # Provider-specific adjustments
         if self.provider == "anthropic":
             # Anthropic's guidance: ~4 characters = 1 token
